@@ -35,6 +35,40 @@ class ExpoMapboxNavigationView: ExpoView {
 
     override func layoutSubviews() {
         controller.view.frame = bounds
+        syncSafeAreaInsets()
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        syncSafeAreaInsets()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        syncSafeAreaInsets()
+    }
+
+    // The controller is not part of the app's view controller hierarchy, so its view
+    // doesn't reliably inherit the safe area and the banners end up under the status
+    // bar / home indicator. Top up whatever it is missing compared to this view.
+    private func syncSafeAreaInsets() {
+        guard window != nil else { return }
+        let wanted = safeAreaInsets
+        let current = controller.additionalSafeAreaInsets
+        let actual = controller.view.safeAreaInsets
+        let additional = UIEdgeInsets(
+            top: max(0, wanted.top - (actual.top - current.top)),
+            left: max(0, wanted.left - (actual.left - current.left)),
+            bottom: max(0, wanted.bottom - (actual.bottom - current.bottom)),
+            right: max(0, wanted.right - (actual.right - current.right))
+        )
+        let changed = abs(additional.top - current.top) > 0.5
+            || abs(additional.left - current.left) > 0.5
+            || abs(additional.bottom - current.bottom) > 0.5
+            || abs(additional.right - current.right) > 0.5
+        if changed {
+            controller.additionalSafeAreaInsets = additional
+        }
     }
 
     // Fires reliably when RN removes/deallocates this native view.
@@ -476,6 +510,8 @@ class ExpoMapboxNavigationViewController: UIViewController {
         navigationViewController.showsContinuousAlternatives = currentDisableAlternativeRoutes != true
         navigationViewController.usesNightStyleWhileInTunnel = false
         navigationViewController.automaticallyAdjustsStyleForTimeOfDay = false
+        // Don't show the SDK's "Rate your trip" end-of-route panel on arrival
+        navigationViewController.showsEndOfRouteFeedback = false
 
         let navigationMapView = navigationViewController.navigationMapView
         navigationMapView!.puckType = .puck2D(.navigationDefault)

@@ -12,6 +12,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import com.mapbox.api.directions.v5.models.RouteOptions
@@ -776,6 +778,58 @@ class ExpoMapboxNavigationView(context: Context, appContext: AppContext) :
                 followingPadding = portraitFollowingPadding
                 overviewPadding = portraitOverviewPadding
             }
+        }
+    }
+
+    private var appliedTopInset = 0
+    private var appliedBottomInset = 0
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        updateSystemBarInsets()
+    }
+
+    // Keeps the maneuver banner below the status bar and the trip progress bar above the
+    // navigation bar when the app draws edge-to-edge. Only the part of this view that is
+    // actually covered by a system bar is compensated, so nothing changes if the host app
+    // already insets the view.
+    private fun updateSystemBarInsets() {
+        val windowInsets = ViewCompat.getRootWindowInsets(this) ?: return
+        val bars =
+                windowInsets.getInsets(
+                        WindowInsetsCompat.Type.systemBars() or
+                                WindowInsetsCompat.Type.displayCutout()
+                )
+        val location = IntArray(2)
+        getLocationInWindow(location)
+        val topInset = maxOf(0, bars.top - location[1])
+        val bottomInset = maxOf(0, location[1] + height - (rootView.height - bars.bottom))
+        if (topInset == appliedTopInset && bottomInset == appliedBottomInset) return
+        appliedTopInset = topInset
+        appliedBottomInset = bottomInset
+
+        // Layout params can't be changed during a layout pass, and React Native ignores
+        // requestLayout() from native children, so re-measure manually afterwards.
+        post {
+            val basePadding = (5 * PIXEL_DENSITY).toInt()
+            tripProgressView.setPadding(
+                    basePadding,
+                    basePadding,
+                    basePadding,
+                    basePadding + bottomInset
+            )
+            // Edit the layout params directly: re-applying the ConstraintSet would also
+            // reset view visibility (e.g. the recenter button).
+            (maneuverView.layoutParams as ConstraintLayout.LayoutParams).topMargin =
+                    (4 * PIXEL_DENSITY).toInt() + topInset
+            maneuverView.requestLayout()
+            (cancelButton.layoutParams as ConstraintLayout.LayoutParams).bottomMargin = bottomInset
+            cancelButton.requestLayout()
+            parentConstraintLayout.measure(
+                    MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
+            )
+            parentConstraintLayout.layout(0, 0, width, height)
         }
     }
 
